@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from app import auth
+from app import auth, friends
 
 log = logging.getLogger("countmein")
 log.setLevel(logging.INFO)
@@ -16,6 +16,7 @@ if not log.handlers:
 
 api = APIRouter(prefix="/api/v1")
 api.include_router(auth.router)
+api.include_router(friends.router)
 
 
 def error(status: int, code: str, message: str, headers=None):
@@ -29,7 +30,7 @@ def error(status: int, code: str, message: str, headers=None):
 def create_app():
     app = FastAPI(title="CountMeIn")
     app.include_router(api)
-    app.add_api_route("/", auth.home, include_in_schema=False)
+    app.add_api_route("/", friends.home, include_in_schema=False)
 
     @app.get("/health")
     async def health() -> dict[str, str]:

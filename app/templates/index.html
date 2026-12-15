@@ -2,7 +2,7 @@
 <html lang="ru">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CountMeIn · {% if user %}Профиль{% else %}Вход{% endif %}</title>
+<title>CountMeIn · {% if user %}Друзья{% else %}Вход{% endif %}</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#eff4f1;color:#16382f;font:16px/1.5 system-ui,sans-serif;min-height:100svh;display:grid;place-items:center;padding:20px}
@@ -19,40 +19,84 @@ button{border:0;background:#155942;color:white;font-weight:600;cursor:pointer;ma
 button:hover{background:#0b4534}
 button:disabled{opacity:.6}
 [role=alert]{color:#a32b20;font-size:14px;margin:12px 0 0}
+.book{width:min(100%,850px)}
+.columns{display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-top:24px}
+.account,li{display:flex;align-items:center;justify-content:space-between;gap:12px;overflow-wrap:anywhere;border-bottom:1px solid #d5e4dd;padding:16px 0}
+small{display:block;color:#516a62;font-size:14px}
+.compact{background:#eff4f1;color:#155942;width:auto;font-size:14px;padding:10px;margin:0}
+.compact:hover{background:#dae9df}
+li button.compact{color:#99372c;background:#fff2ee}
+ul{list-style:none;padding:0;margin:0}
+.columns h1,h2{margin:0 0 12px;font-size:22px;line-height:1.4}
+.add{background:#f4f8f6;padding:20px;border-radius:16px;align-self:start;min-width:0}
+.add p{font-size:14px;margin-bottom:12px}
+section{min-width:0}
+@media(max-width:700px){.columns{grid-template-columns:1fr;gap:16px}}
 </style>
-<main>
+<main class="{% if user %}book{% endif %}">
 <header><svg width="40" height="40" viewBox="0 0 26 26" aria-hidden="true">
 <path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" d="M4 13l6 6L22 7M4 6h6M17 20h5"/></svg>CountMeIn</header>
-<form method="post">
 {% if user %}
-<h1>{{ user.display_name }}</h1>
-<p>Вы вошли как <strong>{{ user.username }}</strong></p>
-<button>Выйти</button>
+<div class="account">
+<div><strong>{{ user.display_name }}</strong><small>{{ user.username }}</small></div>
+<form method="post" action="/api/v1/auth/logout"><button class="compact">Выйти</button></form>
+</div>
+<div class="columns">
+<section>
+<h1>Друзья · {{ friends|length }}</h1>
+{% if friends %}
+<ul>
+{% for friend in friends %}
+<li>
+<div><strong>{{ friend.name }}</strong><small>{{ friend.payment_details }}</small></div>
+<form method="post" action="/api/v1/friends/{{ friend.id }}" data-delete="{{ friend.name }}">
+<button class="compact" aria-label="Удалить {{ friend.name }}">Удалить</button>
+</form>
+</li>
+{% endfor %}
+</ul>
 {% else %}
+<p>В адресной книге пока нет друзей. Добавьте первого участника для совместной оплаты.</p>
+{% endif %}
+</section>
+<form class="add" method="post" action="/api/v1/friends">
+<h2>Добавить друга</h2>
+<p>Используйте только вымышленный реквизит. Аккаунт другу не нужен.</p>
+<label>Имя<input name="name" maxlength="100" required pattern=".*\S.*" placeholder="Алиса"></label>
+<label>Учебный реквизит<input name="payment_details" required pattern="demo-bank:[a-zA-Z0-9_\-]{1,64}" placeholder="demo-bank:friend-001" aria-describedby="hint"></label>
+<small id="hint">После demo-bank: укажите до 64 латинских букв, цифр, дефисов или знаков подчёркивания.</small>
+<button>Добавить</button>
+</form>
+</div>
+{% else %}
+<form method="post" action="/api/v1/auth/login">
 <h1>Вход в аккаунт</h1>
 <p>Используйте логин и пароль, которые выдал администратор.</p>
 <label>Логин<input name="username" autocomplete="username" required></label>
 <label>Пароль<input type="password" name="password" autocomplete="current-password" required></label>
 <button>Войти</button>
+</form>
 {% endif %}
 <div role="alert"></div>
-</form>
 </main>
 <script>
-const form = document.querySelector('form');
-const message = form.querySelector('[role=alert]');
-form.onsubmit = async event => {
+const message = document.querySelector('[role=alert]');
+document.onsubmit = async event => {
   event.preventDefault();
+  const form = event.target;
+  const deleting = form.hasAttribute('data-delete');
+  if (deleting && !confirm('Удалить из адресной книги: ' + form.dataset.delete + '?')) return;
   const button = form.querySelector('button');
   button.disabled = true;
   message.textContent = '';
   try {
-    const response = await fetch('/api/v1/auth/{% if user %}logout{% else %}login{% endif %}', {
-      method: 'POST',
+    const response = await fetch(form.action, {
+      method: deleting ? 'DELETE' : 'POST',
       headers: {'Content-Type': 'application/json', 'X-CSRF': '1'},
-      body: JSON.stringify(Object.fromEntries(new FormData(form)))
+      body: deleting ? undefined : JSON.stringify(Object.fromEntries(new FormData(form)))
     });
-    if (response.ok || (response.status === 401 && !form.elements.password)) {
+    if (response.ok || (deleting && response.status === 404) || (response.status === 401 && !form.elements.password)) {
+      form.reset();
       location.reload();
       return;
     }

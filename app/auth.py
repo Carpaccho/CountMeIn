@@ -1,6 +1,5 @@
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
-from pathlib import Path
 from secrets import token_urlsafe
 from typing import Annotated
 from uuid import UUID
@@ -8,7 +7,6 @@ from uuid import UUID
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, SecretStr
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -17,7 +15,6 @@ from app.db import Settings, get_session
 from app.models import LoginSession, User
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
-templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 DB = Annotated[Session, Depends(get_session, scope="function")]
 COOKIE = "countmein_session"
 TTL = 8 * 3600
@@ -90,7 +87,3 @@ def logout(request: Request, response: Response, db: DB,
         LoginSession.token_hash == token_hash(request.cookies[COOKIE])
     ))
     response.delete_cookie(COOKIE)
-
-
-def home(request: Request, user: Annotated[User | None, Depends(current_user)]):
-    return templates.TemplateResponse(request=request, name="index.html", context={"user": user})
