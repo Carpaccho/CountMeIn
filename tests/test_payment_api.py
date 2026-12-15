@@ -1,17 +1,17 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from decimal import Decimal
-from threading import Barrier
+from threading import Barrier, Event
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select
 from sqlalchemy.orm import sessionmaker
 
-from app import auth, db, payment_api
-from app.main import create_app
-from app.models import BankOperation, Friend, ParticipantShare, PaymentSession, User
+from app import auth, db, lifecycle, main, payment_api
+from app.main import create_app, sweep
+from app.models import BankOperation, Friend, MerchantTransfer, ParticipantShare, PaymentSession, User
 
 PAY = "/api/v1/payments/"
 SCAN = PAY + "scan"
@@ -76,9 +76,7 @@ def test_scan_and_history(accounts, postgres):
     friend_path = "/api/v1/friends/" + friends[0]
     headers = {"X-CSRF": "1"}
     assert client.delete(friend_path, headers=headers).status_code == 409
-    with postgres.begin() as conn:
-        conn.execute(update(PaymentSession).where(
-            PaymentSession.id == UUID(payment["id"])).values(status="failed"))
+    assert client.post(path + "/reject", headers=headers).json()["status"] == "failed"
     assert client.delete(friend_path, headers=headers).status_code == 204
     history = client.get(path).json()
     assert history["participants"][1]["friend_id"] is None
@@ -144,3 +142,140 @@ def test_parallel_delete(accounts):
         barrier.wait(timeout=10)
         removed = client.delete("/api/v1/friends/" + friends[0], headers={"X-CSRF": "1"})
         assert (future.result().status_code, removed.status_code) in {(201, 409), (404, 204)}
+
+
+def operation(payment, index=1):
+    op = payment["participants"][index]["bank_operation_id"]
+    return f"/api/v1/simulator/bank/{op}/decision"
+
+
+def transfers(postgres, payment):
+    with postgres.connect() as conn:
+        return conn.execute(select(
+            MerchantTransfer.amount, MerchantTransfer.currency, MerchantTransfer.merchant_details
+        ).where(MerchantTransfer.payment_id == UUID(payment["id"]))).all()
+
+
+def parallel(*actions):
+    barrier = Barrier(len(actions))
+
+    def run(action):
+        barrier.wait(timeout=10)
+        return action()
+
+    with ThreadPoolExecutor(max_workers=len(actions)) as pool:
+        return list(pool.map(run, actions))
+
+
+def test_concurrent_confirmations(accounts, postgres):
+    client, _, _, friends = accounts
+    payment = client.post(SCAN, json={"qr_payload": QR, "friend_ids": friends[:2]}).json()
+    path = PAY + payment["id"]
+    headers = {"X-CSRF": "1"}
+    assert client.post(path + "/confirm", headers=headers).json()["status"] == "awaiting_confirmations"
+
+    def confirm(i):
+        return client.post(operation(payment, i), json={"decision": "confirm"})
+
+    results = parallel(lambda: confirm(1), lambda: confirm(2), lambda: confirm(2))
+    assert all(r.status_code == 200 for r in results)
+    final = client.get(path).json()
+    assert final["status"] == "completed"
+    assert all(s["status"] == "confirmed" for s in final["participants"])
+    assert confirm(2).json() == final
+    assert client.post(path + "/reject", headers=headers).json() == final
+    assert transfers(postgres, payment) == [(Decimal("1200.00"), "RUB", "cafe-demo")]
+    assert client.delete("/api/v1/friends/" + friends[0], headers=headers).status_code == 204
+    assert client.get(path).json()["participants"][1]["name"] == "Friend 0"
+
+
+def test_rejection_and_access(accounts, postgres):
+    client, login, _, friends = accounts
+    payment = client.post(SCAN, json={"qr_payload": QR, "friend_ids": friends[:1]}).json()
+    path = PAY + payment["id"]
+    reject = {"decision": "reject"}
+    assert client.post(operation(payment, 0), json=reject).status_code == 404
+    assert client.post(operation(payment), json={"decision": "unknown"}).status_code == 422
+    login(1)
+    assert client.post(operation(payment), json=reject).status_code == 404
+    assert client.post(path + "/confirm", headers={"X-CSRF": "1"}).status_code == 404
+    login(0)
+    failed = client.post(operation(payment), json=reject).json()
+    assert failed["status"] == "failed"
+    assert failed["participants"][1]["status"] == "rejected"
+    assert client.post(path + "/confirm", headers={"X-CSRF": "1"}).json() == failed
+    assert transfers(postgres, payment) == []
+
+
+@pytest.mark.parametrize("trigger", ["read", "race", "background", "delete", "repeat"])
+def test_deadline(accounts, postgres, monkeypatch, trigger):
+    client, _, _, friends = accounts
+    data = {"qr_payload": QR, "friend_ids": friends[:1]}
+    payment = client.post(SCAN, json=data).json()
+    path = PAY + payment["id"]
+    headers = {"X-CSRF": "1"}
+    client.post(path + "/confirm", headers=headers)
+    monkeypatch.setattr(lifecycle, "now", lambda: datetime.fromisoformat(payment["expires_at"]))
+
+    def late():
+        return client.post(operation(payment), json={"decision": "confirm"}).json()
+
+    if trigger == "race":
+        assert parallel(late, sweep)[0]["status"] == "expired"
+    elif trigger == "background":
+        finished = Event()
+
+        def observed_sweep():
+            sweep()
+            finished.set()
+
+        monkeypatch.setattr(main, "sweep", observed_sweep)
+        with TestClient(create_app(background=True)):
+            assert finished.wait(timeout=10)
+    elif trigger == "delete":
+        assert client.delete("/api/v1/friends/" + friends[0], headers=headers).status_code == 204
+    elif trigger == "repeat":
+        assert client.post(SCAN, json=data).json()["status"] == "expired"
+    else:
+        assert client.get(path).json()["status"] == "expired"
+
+    with postgres.connect() as conn:
+        rows = conn.execute(select(ParticipantShare.status, BankOperation.status)
+                            .join(BankOperation)
+                            .where(ParticipantShare.payment_id == UUID(payment["id"]))
+                            .order_by(ParticipantShare.position)).all()
+        assert rows == [("confirmed", "confirmed"), ("expired", "expired")]
+    assert late()["status"] == "expired"
+    assert transfers(postgres, payment) == []
+
+
+def test_transfer_failure_rolls_back(accounts, postgres, monkeypatch):
+    client, _, _, _ = accounts
+    payment = client.post(SCAN, json={"qr_payload": QR}).json()
+    path = PAY + payment["id"]
+
+    def fail(_):
+        raise RuntimeError("Simulated bank failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lifecycle.bank, "pay_merchant", fail)
+        assert client.post(path + "/confirm", headers={"X-CSRF": "1"}).status_code == 500
+    assert client.get(path).json() == payment
+    assert transfers(postgres, payment) == []
+    assert client.post(path + "/confirm", headers={"X-CSRF": "1"}).json()["status"] == "completed"
+
+
+def test_opposite_decisions_are_serialized(accounts, postgres):
+    client, _, _, _ = accounts
+    payment = client.post(SCAN, json={"qr_payload": QR}).json()
+    path = PAY + payment["id"]
+
+    def send(action):
+        response = client.post(path + "/" + action, headers={"X-CSRF": "1"})
+        assert response.status_code == 200
+        return response.json()
+
+    first, second = parallel(lambda: send("confirm"), lambda: send("reject"))
+    assert first == second == client.get(path).json()
+    assert first["status"] in {"completed", "failed"}
+    assert len(transfers(postgres, payment)) == int(first["status"] == "completed")

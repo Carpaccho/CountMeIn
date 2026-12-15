@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from app.auth import DB, current_user, require_user
+from app.lifecycle import expire_due
 from app.models import Friend, ParticipantShare, PaymentSession, User
 
 router = APIRouter(prefix="/friends", tags=["Friends"])
@@ -56,6 +57,7 @@ def remove_friend(friend_id: UUID, db: DB, user: Owner):
     ).with_for_update())
     if friend is None:
         raise HTTPException(404)
+    expire_due(db, friend_id)
     active = db.scalar(select(ParticipantShare.id).join(PaymentSession).where(
         ParticipantShare.friend_id == friend_id,
         PaymentSession.status.in_(("draft", "awaiting_confirmations", "ready_to_pay")),

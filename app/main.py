@@ -1,5 +1,7 @@
 import json
 import logging
+import asyncio
+from contextlib import asynccontextmanager
 from http import HTTPStatus
 
 from fastapi import APIRouter, FastAPI, Request
@@ -7,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from app import auth, friends, payment_api
+from app import auth, db, friends, lifecycle, payment_api
 
 log = logging.getLogger("countmein")
 log.setLevel(logging.INFO)
@@ -18,6 +20,7 @@ api = APIRouter(prefix="/api/v1")
 api.include_router(auth.router)
 api.include_router(friends.router)
 api.include_router(payment_api.router)
+api.include_router(payment_api.simulator)
 
 
 def error(status: int, code: str, message: str, headers=None):
@@ -28,8 +31,36 @@ def error(status: int, code: str, message: str, headers=None):
     )
 
 
-def create_app():
-    app = FastAPI(title="CountMeIn")
+def sweep():
+    with db.sessions().begin() as session:
+        lifecycle.expire_due(session)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    stop = asyncio.Event()
+
+    async def worker():
+        while not stop.is_set():
+            try:
+                await asyncio.to_thread(sweep)
+            except Exception as exc:
+                log.error(json.dumps({"event": "expiry_failed", "type": type(exc).__name__}))
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=5)
+            except TimeoutError:
+                pass
+
+    task = asyncio.create_task(worker())
+    try:
+        yield
+    finally:
+        stop.set()
+        await task
+
+
+def create_app(*, background=False):
+    app = FastAPI(title="CountMeIn", lifespan=lifespan if background else None)
     app.include_router(api)
     app.add_api_route("/", friends.home, include_in_schema=False)
 
@@ -77,4 +108,4 @@ def create_app():
     return app
 
 
-app = create_app()
+app = create_app(background=True)

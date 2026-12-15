@@ -94,3 +94,15 @@ class BankOperation(Base):
     payment_details: Mapped[str]
     amount: Mapped[Decimal] = mapped_column(MONEY)
     status: Mapped[str] = mapped_column(default="pending")
+
+
+class MerchantTransfer(Base):
+    __tablename__ = "merchant_transfers"
+
+    payment_id: Mapped[UUID] = mapped_column(
+        ForeignKey("payment_sessions.id", ondelete="CASCADE"), primary_key=True
+    )
+    merchant_details: Mapped[str]
+    amount: Mapped[Decimal] = mapped_column(MONEY)
+    currency: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
