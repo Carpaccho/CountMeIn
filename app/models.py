@@ -1,10 +1,13 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, func
+from sqlalchemy import DateTime, ForeignKey, Numeric, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
+from app.payments import MONEY_PRECISION, MONEY_SCALE
+
+MONEY = Numeric(MONEY_PRECISION, MONEY_SCALE, asdecimal=True)
 
 
 class User(Base):

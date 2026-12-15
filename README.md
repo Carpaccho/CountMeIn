@@ -67,3 +67,26 @@ Cookie действует 8 часов, имеет атрибуты HttpOnly и 
 | `DELETE /api/v1/friends/{friend_id}` | 204 при удалении, 404 для чужой или отсутствующей записи |
 
 Сервер определяет владельца по cookie-сессии. Для DELETE без Origin передайте заголовок `X-CSRF: 1`. Запрет удаления участника активного платежа запланирован на этап 5.
+
+## Симулированный QR и расчёт долей
+
+На этапе 4 функции доступны в `app.payments`. Пример для Python из корня проекта использует условные UUID создателя и двух друзей.
+
+```python
+from uuid import UUID
+from app.payments import Share, money, parse_qr, split_shares
+
+qr = parse_qr("countmein://pay?merchant=cafe-demo&amount=1200.00&currency=RUB&ref=order-1001")
+owner, first, last = (UUID(int=i) for i in range(1, 4))
+shares = split_shares(qr.amount, owner, [first, last])
+print([s.amount for s in shares])  # три доли по 400.00
+
+custom = [Share(owner, money("600")), Share(first, money("350")), Share(last, money("250"))]
+print(split_shares(qr.amount, owner, [first, last], custom))
+```
+
+- Текстовый QR содержит ровно по одному параметру `merchant`, `amount`, `currency` и `ref`. Пробелы внутри названия кодируются как `%20`. Ссылка на заказ из `ref` доступна в `qr.payment_reference`.
+- Поддерживается RUB. Укажите сумму цифрами, при необходимости добавьте точку и одну или две цифры. Диапазон для PostgreSQL `NUMERIC(18, 2)` — от 0,01 до 9 999 999 999 999 999,99 рубля. В Python используются Decimal.
+- Создатель идёт первым, затем друзья в порядке выбора. При равном делении целые копейки остатка добавляются к последней доле. Например, 100 рублей на троих дают 33,33 + 33,33 + 33,34.
+- Явные доли задаются по UUID для всех участников, включая создателя. Каждая доля положительна, сумма должна совпасть с итогом до копейки. Ошибочные данные вызывают `ValueError`.
+- Разбор строки и расчёт выполняются без записи в базу. Создание сессии через `POST /api/v1/payments/scan`, проверка владельца друзей и повторного использования `ref` относятся к этапу 5.
