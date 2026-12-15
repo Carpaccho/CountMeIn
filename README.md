@@ -1,38 +1,47 @@
 # CountMeIn
 
-Учебный проект CountMeIn: сервис совместной оплаты по симулированному QR-коду.
+CountMeIn — учебный сервис совместной оплаты. QR-код заменяет текстовая строка. Камера не используется, запросы в банки не отправляются, реальные деньги не списываются.
 
 ## Документы проекта
 
 - [Техническое задание](./TECHNICAL_SPEC.md)
-- [Решения, требующие утверждения](./docs/DECISIONS.md)
+- [Архитектурные решения](./docs/DECISIONS.md)
 - [План реализации MVP](./IMPLEMENTATION_PLAN.md)
+- [Приёмка архитектурного MVP](./docs/ACCEPTANCE.md)
 
 Архитектурные решения зафиксированы в `docs/DECISIONS.md`. DevOps-часть проекта будет описана отдельным ТЗ после реализации архитектурного MVP.
 
 ## Локальный запуск
 
-Нужны Python 3.12 и запущенный PostgreSQL. В PowerShell из корня проекта выполните команды ниже. Создание баз выполняется один раз под ролью PostgreSQL с правом CREATEDB. Если базы уже созданы администратором, пропустите обе команды createdb.
+Нужны Python 3.12 и запущенный PostgreSQL с клиентской утилитой `createdb` в PATH. Зависимости приложения и pytest перечислены в `requirements.txt`. Для проверки перезапуска нужен curl, для браузерного теста — Microsoft Edge и Playwright. В PowerShell из корня проекта выполните команды ниже. Создание баз выполняется один раз под ролью PostgreSQL с правом CREATEDB. Если базы уже созданы администратором, пропустите обе команды createdb.
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 createdb countmein
 createdb countmein_test
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Для первого запуска укажите в локальном `.env` адреса баз с нужными параметрами доступа. По умолчанию используется текущий пользователь ОС. Формат URL — `postgresql+psycopg://user:password@localhost:5432/countmein`. Для тестов используйте отдельную базу с суффиксом `_test`. Переменные окружения имеют приоритет над файлом.
+До запуска следующих команд укажите в локальном `.env` адреса баз с нужными параметрами доступа. По умолчанию используется текущий пользователь ОС. Формат URL — `postgresql+psycopg://user:password@localhost:5432/countmein`. Переменные окружения имеют приоритет над файлом.
+
+| Переменная | Назначение |
+| --- | --- |
+| `DATABASE_URL` | Основная база приложения |
+| `TEST_DATABASE_URL` | Отдельная база с суффиксом `_test` для тестов. Используйте пустую базу без ценных данных |
+| `COOKIE_SECURE` | `false` для локального HTTP, `true` для обязательного HTTPS |
+| `PAYMENT_TTL_SECONDS` | Время на подтверждение новых платежей в секундах, по умолчанию 900 |
 
 ```powershell
 .\.venv\Scripts\python.exe -m alembic upgrade head
-.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m alembic check
+.\.venv\Scripts\python.exe -m pytest -q -rs
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --no-access-log
 ```
 
 Откройте [Swagger UI](http://127.0.0.1:8000/docs) или [health](http://127.0.0.1:8000/health). Health проверяет только работу приложения и возвращает `{"status":"ok"}`. Ошибки имеют вид `{"error":{"code":"http_404","message":"Not Found"}}`. Собственный журнал приложения пишет JSON с методом, шаблоном маршрута и статусом. Флаг `--no-access-log` отключает дублирующий журнал Uvicorn с полным URL.
 
-Миграция 0002 создаёт таблицы пользователей и сессий. При обновлении с этапа 1 повторите установку зависимостей и запуск миграций. Без `TEST_DATABASE_URL` pytest пропускает интеграционные тесты. Для них нужна отдельная база с правами на создание таблиц.
+Без `TEST_DATABASE_URL` pytest пропускает интеграционные тесты. Тест перезапуска также пропускается без curl. Ключ `-rs` показывает причины пропусков. Браузерный тест запускается отдельно. Для остановки сервера нажмите Ctrl+C.
 
 ## Вход в CountMeIn
 
@@ -54,7 +63,7 @@ Cookie действует 8 часов, имеет атрибуты HttpOnly и 
 
 ## Адресная книга
 
-При обновлении с этапа 2 примените миграцию 0003 командой `.\.venv\Scripts\python.exe -m alembic upgrade head` и перезапустите приложение. После входа на [главной странице](http://127.0.0.1:8000/) появится список друзей текущего пользователя.
+После входа на [главной странице](http://127.0.0.1:8000/) появится список друзей текущего пользователя.
 
 Введите имя, например «Алиса», и учебный реквизит `demo-bank:friend-001`. Нажмите «Добавить». После обновления страницы запись сохранится. Для удаления нажмите «Удалить» и подтвердите действие. Другу не требуется аккаунт CountMeIn.
 
@@ -97,6 +106,14 @@ print(split_shares(qr.amount, owner, [first, last], custom))
 
 Войдите на [главной странице](http://127.0.0.1:8000/), добавьте одного или двух друзей и откройте вкладку [Платежи](http://127.0.0.1:8000/payments).
 
+Для трёх независимых сценариев скопируйте по одной строке в поле QR. Результат зависит от решений участников. Сам `ref` только различает заказы. Для повторной демонстрации замените использованные номера новыми.
+
+| Сценарий | Строка QR |
+| --- | --- |
+| Все подтвердили | `countmein://pay?merchant=cafe-demo&amount=1200.00&currency=RUB&ref=order-1001` |
+| Один участник отказался | `countmein://pay?merchant=cafe-demo&amount=1200.00&currency=RUB&ref=order-1002` |
+| Не все успели подтвердить | `countmein://pay?merchant=cafe-demo&amount=1200.00&currency=RUB&ref=order-1003` |
+
 1. Вставьте строку QR или нажмите «Подставить пример». Пример создаёт новый номер заказа при каждом нажатии.
 2. Отметьте друзей. Создатель включён автоматически. Сервер покажет продавца, итог и доли через `POST /api/v1/payments/preview`. Предварительный расчёт не создаёт записей в БД.
 3. Оставьте «Поровну» или выберите «Вручную». Для двух участников при счёте 1 200 ₽ можно ввести 500,25 и 699,75. Нажмите «Создать платёж».
@@ -116,7 +133,7 @@ print(split_shares(qr.amount, owner, [first, last], custom))
 
 ### Создание платежа через API
 
-Примените миграции по 0005 включительно командой `.\.venv\Scripts\python.exe -m alembic upgrade head` и перезапустите приложение. Для демонстрации войдите в сервис, добавьте двух друзей и откройте [Swagger UI](http://127.0.0.1:8000/docs) в том же браузере.
+Для демонстрации войдите в сервис, добавьте двух друзей и откройте [Swagger UI](http://127.0.0.1:8000/docs) в том же браузере.
 
 1. Получите UUID друзей через `GET /api/v1/friends`. Подставьте их в `friend_ids` вместо примеров.
 2. Выполните `POST /api/v1/payments/scan` с таким JSON.
@@ -157,3 +174,44 @@ print(split_shares(qr.amount, owner, [first, last], custom))
 3. **Тайм-аут.** Для короткой проверки задайте `PAYMENT_TTL_SECONDS=10`, создайте платёж с `ref=order-1003` и оставьте хотя бы одну долю без решения. После `expires_at` запросите платёж через GET. Сессия и ожидавшие доли станут `expired`, подтверждённые доли сохранят статус. Верните прежний срок после проверки.
 
 Решение по доле принимается один раз. Повтор, попытка изменить решение и запрос после завершения возвращают 200 с текущим состоянием. Срок проверяется под блокировкой платежа, включая сам момент `expires_at`. При запуске через `app.main:app` фоновая задача проверяет до 100 просроченных платежей при старте и затем каждые пять секунд. Чтение, повтор scan, решение и удаление друга также проверяют срок. После завершения платежа друга можно удалить, если он не участвует в других активных сессиях.
+
+## Демонстрация через curl с cookie
+
+Запустите сервер, затем выполните блок в другом окне PowerShell. Нужен curl 7.76 или новее. Используйте выданный учебный аккаунт. Пример добавляет друга и создаёт платёж на 1 200 ₽. Пароль передаётся через стандартный ввод curl. Временный файл cookie удаляется при выходе из блока.
+
+```powershell
+$base = 'http://127.0.0.1:8000/api/v1'
+$jar = New-TemporaryFile
+$previousEncoding = $OutputEncoding
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+function Invoke-CountMeInPost($path, $body) {
+    $result = $body | ConvertTo-Json -Compress -Depth 5 |
+        curl.exe -q -fsS -b $jar.FullName -c $jar.FullName -H 'Content-Type: application/json' --data-binary '@-' "$base/$path"
+    if ($LASTEXITCODE) { throw "Ошибка POST $path" }
+    if ($result) { $result | ConvertFrom-Json }
+}
+try {
+    $account = Get-Credential -Message 'Учётная запись CountMeIn'
+    Invoke-CountMeInPost 'auth/login' @{username=$account.UserName; password=$account.GetNetworkCredential().Password} | Out-Null
+    $friend = Invoke-CountMeInPost 'friends' @{name='Bob'; payment_details='demo-bank:bob'}
+    $ref = [guid]::NewGuid().ToString()
+    $payment = Invoke-CountMeInPost 'payments/scan' @{
+        qr_payload="countmein://pay?merchant=cafe-demo&amount=1200.00&currency=RUB&ref=$ref"
+        friend_ids=@($friend.id)
+    }
+    $id = $payment.id
+    $op = $payment.participants[1].bank_operation_id
+    Invoke-CountMeInPost "payments/$id/confirm" @{} | Out-Null
+    Invoke-CountMeInPost "simulator/bank/$op/decision" @{decision='confirm'} | Out-Null
+    $final = curl.exe -q -fsS -b $jar.FullName "$base/payments/$id" | ConvertFrom-Json
+    if ($LASTEXITCODE) { throw 'Ошибка чтения платежа' }
+    $final | Format-List id, status, total_amount, currency
+    $final.participants | Format-Table name, amount, status
+    Invoke-CountMeInPost 'auth/logout' @{}
+} finally {
+    $OutputEncoding = $previousEncoding
+    Remove-Item -LiteralPath $jar.FullName
+}
+```
+
+Итоговый GET должен показать `completed` и две доли по 600,00 ₽. Для проверки отказа в следующем запуске замените решение друга на `reject`.
