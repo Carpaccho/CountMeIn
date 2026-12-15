@@ -279,3 +279,25 @@ def test_opposite_decisions_are_serialized(accounts, postgres):
     assert first == second == client.get(path).json()
     assert first["status"] in {"completed", "failed"}
     assert len(transfers(postgres, payment)) == int(first["status"] == "completed")
+
+
+def test_payment_pages_and_preview(accounts, postgres):
+    client, login, owner, friends = accounts
+    with TestClient(create_app()) as anonymous:
+        assert anonymous.get("/payments", follow_redirects=False).status_code == 307
+        assert anonymous.post(PAY + "preview", json={"qr_payload": QR}).status_code == 401
+    form = client.get("/payments").text
+    assert friends[0] in form and friends[2] not in form
+    data = {"qr_payload": QR.replace("1200", "100"), "friend_ids": friends[:2]}
+    preview = client.post(PAY + "preview", json=data)
+    assert preview.json()["amounts"] == ["33.33", "33.33", "33.34"]
+    with postgres.connect() as conn:
+        assert conn.scalar(select(PaymentSession.id).where(
+            PaymentSession.creator_user_id == UUID(owner))) is None
+    payment = client.post(SCAN, json=data).json()
+    url = "/payments/" + payment["id"]
+    assert payment["participants"][1]["bank_operation_id"] in client.get(url).text
+    assert url in client.get("/payments").text
+    login(1)
+    assert client.get(url).status_code == 404
+    assert url not in client.get("/payments").text

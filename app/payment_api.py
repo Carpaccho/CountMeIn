@@ -108,8 +108,7 @@ def simulate(operation_id: UUID, data: BankDecision, db: DB, user: Creator):
     return lifecycle.decide(db, payment, share, data.decision)
 
 
-@router.post("/scan", response_model=PaymentView, status_code=201, responses={200: {"model": PaymentView}})
-def scan(data: ScanRequest, response: Response, db: DB, user: Creator):
+def calculate(data: ScanRequest, user: User):
     try:
         qr = parse_qr(data.qr_payload)
         explicit = None if data.shares is None else [
@@ -121,6 +120,24 @@ def scan(data: ScanRequest, response: Response, db: DB, user: Creator):
     # Keep indexed references within the PostgreSQL B-tree key limit.
     if len(qr.payment_reference) > 512:
         raise HTTPException(422)
+    return qr, shares
+
+
+class Preview(BaseModel):
+    merchant: str
+    total: Decimal
+    amounts: list[Decimal]
+
+
+@router.post("/preview", response_model=Preview)
+def preview(data: ScanRequest, user: Creator):
+    qr, shares = calculate(data, user)
+    return Preview(merchant=qr.merchant, total=qr.amount, amounts=[s.amount for s in shares])
+
+
+@router.post("/scan", response_model=PaymentView, status_code=201, responses={200: {"model": PaymentView}})
+def scan(data: ScanRequest, response: Response, db: DB, user: Creator):
+    qr, shares = calculate(data, user)
 
     # Serialize scans per creator before checking the idempotency key.
     db.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))

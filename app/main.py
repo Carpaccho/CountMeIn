@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from app import auth, db, friends, lifecycle, payment_api
+from app import auth, db, friends, lifecycle, payment_api, payment_pages
 
 log = logging.getLogger("countmein")
 log.setLevel(logging.INFO)
@@ -62,6 +62,7 @@ async def lifespan(app):
 def create_app(*, background=False):
     app = FastAPI(title="CountMeIn", lifespan=lifespan if background else None)
     app.include_router(api)
+    app.include_router(payment_pages.router)
     app.add_api_route("/", friends.home, include_in_schema=False)
 
     @app.get("/health")

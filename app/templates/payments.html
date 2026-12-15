@@ -1,0 +1,105 @@
+<style>
+.pay{overflow-wrap:anywhere;min-width:0}
+.pay h1{font-size:26px;margin:22px 0 8px}
+.pay h2{font-size:18px;margin:0 0 12px}
+.pay textarea{width:100%;font:14px/1.5 monospace;padding:12px;border:1px solid #afc4bb;border-radius:12px;resize:vertical;margin:6px 0}
+.pay .flex{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+.pay input[type=checkbox],.pay input[type=radio]{width:18px;height:18px;accent-color:#155942;margin:0;flex-shrink:0}
+.pay .choice{display:flex;gap:9px;align-items:center;margin:0;cursor:pointer}
+.pay .person{border-top:1px solid #d5e4dd;padding:14px 0}
+.pay .amount{width:114px;margin:0;padding:9px;text-align:right}
+.pay .summary{background:#123d32;color:white;padding:22px;border-radius:18px;margin:18px 0}
+.summary small{color:#d2e8de}
+.summary strong{font-size:28px;color:#dafa86;font-variant-numeric:tabular-nums}
+.pay .actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.actions button{font-size:14px;margin:0;padding:10px;width:auto;flex:auto}
+.actions .reject{color:#922b26;background:#fff0ed}
+.pay .tag{font-size:13px;font-weight:600;background:#eff4f1;border-radius:8px;padding:4px 8px}
+.pay .recent{display:block;border-top:1px solid #d5e4dd;padding:12px 0}
+.pay .confirmed{background:#dafa86}
+.pay .rejected,.pay .expired{background:#ffe5dc}
+.pay progress{width:100%;accent-color:#dafa86;margin-top:14px}
+.pay [hidden]{display:none}
+</style>
+<div class="pay">
+{% if page == 'new' %}
+<h1>Совместная оплата</h1>
+<small>Учебная симуляция · Деньги не списываются</small>
+<form id="scan" class="columns" method="post">
+<section>
+<h2>1. Счёт</h2>
+<label for="qr">Строка QR-кода</label>
+<textarea id="qr" required rows="4" spellcheck="false" placeholder="countmein://pay?merchant=…"></textarea>
+<button type="button" class="compact" id="example">Подставить пример · 1 200 ₽</button>
+<div class="summary" aria-live="polite">
+<small id="merchant">К оплате</small>
+<strong id="total">—</strong>
+</div>
+<small id="hint">Вставьте строку или выберите пример. Каждый новый пример создаёт отдельный номер заказа.</small>
+</section>
+<section class="add">
+<h2>2. Участники и доли</h2>
+<div class="flex" style="margin-bottom:16px">
+<label class="choice"><input type="radio" name="mode" value="equal" checked>Поровну</label>
+<label class="choice"><input type="radio" name="mode" value="manual">Вручную</label>
+</div>
+{% for person in [user] + friends %}
+<div class="person flex" data-id="{{ person.id }}">
+<label class="choice"><input type="checkbox" {% if loop.first %}checked disabled{% endif %}>
+<span>{% if loop.first %}Вы{% else %}{{ person.name }}<small>{{ person.payment_details }}</small>{% endif %}</span></label>
+<output></output>
+<input class="amount" aria-label="Сумма в рублях · {{ 'Вы' if loop.first else person.name }}" inputmode="decimal" placeholder="0,00" hidden disabled required>
+</div>
+{% endfor %}
+{% if not friends %}<a href="/">Добавить друзей</a>{% endif %}
+<small>Суммы в рублях. При делении поровну остаток получает последний выбранный участник.</small>
+<button type="submit">Создать платёж</button>
+</section>
+</form>
+{% if recent %}
+<h2 style="margin-top:32px">Последние платежи</h2>
+{% for item in recent %}
+<a class="recent" href="/payments/{{ item.id }}">{{ item.merchant_details }} · {{ item.total_amount }} ₽
+<small>{{ item.payment_reference }}</small></a>
+{% endfor %}
+{% endif %}
+{% else %}
+{% set active = payment.status == 'awaiting_confirmations' %}
+{% set count = payment.participants|selectattr('status','equalto','confirmed')|list|length %}
+<div id="session" data-id="{{ payment.id }}" data-status="{{ payment.status }}" data-remaining="{{ remaining }}">
+<h1>{{ labels[payment.status] }}</h1>
+<small>{{ payment.merchant_details }} · {{ payment.payment_reference }}</small>
+<div class="summary">
+<div class="flex"><strong>{{ payment.total_amount }} ₽</strong>
+{% if active %}<span>Осталось <b id="timer"></b></span>{% endif %}</div>
+<progress aria-label="Подтверждения" value="{{ count }}" max="{{ payment.participants|length }}"></progress>
+<small>Подтверждено {{ count }} из {{ payment.participants|length }}</small>
+</div>
+{% if active %}<small>Срок до <time datetime="{{ payment.expires_at.isoformat() }}">{{ payment.expires_at }}</time></small>
+{% elif payment.status == 'completed' %}<p>Учебный перевод продавцу выполнен.</p>
+{% else %}<p>Перевод продавцу не выполнен.</p>{% endif %}
+<div class="columns">
+<section>
+{% for share in payment.participants %}
+{% if loop.first %}<h2>Ваша доля</h2>
+{% elif loop.index == 2 %}</section><section class="add"><h2>Симулятор банка</h2><p>Учебные решения за друзей</p>{% endif %}
+<div class="person" data-operation="{{ share.bank_operation_id }}" data-state="{{ share.status }}" data-owner="{{ 'yes' if loop.first else 'no' }}">
+<div class="flex"><b>{{ share.name }}</b><b>{{ share.amount }} ₽</b></div>
+<span class="tag {{ share.status }}">{{ 'Без решения' if not active and share.status == 'pending' else labels[share.status] }}</span>
+{% if active and share.status == 'pending' %}
+<div class="actions">
+<button data-action="confirm">Подтвердить</button>
+<button class="reject" data-action="reject">Отклонить</button>
+</div>
+{% endif %}
+</div>
+{% endfor %}
+</section>
+</div>
+<a class="recent" href="/payments">Создать другой платёж</a>
+</div>
+{% endif %}
+</div>
+<script type="module">
+{% include 'payments.js' %}
+</script>
