@@ -9,6 +9,7 @@ CountMeIn — учебный сервис совместной оплаты. QR-
 - [План реализации MVP](./IMPLEMENTATION_PLAN.md)
 - [Приёмка архитектурного MVP](./docs/ACCEPTANCE.md)
 - [Техническое задание по DevOps](./DEVOPS_SPEC.md)
+- [План работ по DevOps](./DEVOPS_PLAN.md)
 
 ## Локальный запуск
 
