@@ -8,6 +8,7 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 
 class Settings(BaseSettings):
+    cookie_secure: bool = False
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     database_url: SecretStr = SecretStr("postgresql+psycopg://localhost/countmein")
     test_database_url: SecretStr | None = None
