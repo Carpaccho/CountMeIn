@@ -6,10 +6,10 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import delete, select
+from sqlalchemy import select
 
 from app.auth import DB, current_user, require_user
-from app.models import Friend, User
+from app.models import Friend, ParticipantShare, PaymentSession, User
 
 router = APIRouter(prefix="/friends", tags=["Friends"])
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -51,11 +51,18 @@ def add_friend(data: FriendCreate, db: DB, user: Owner):
 
 @router.delete("/{friend_id}", status_code=204)
 def remove_friend(friend_id: UUID, db: DB, user: Owner):
-    removed = db.scalar(delete(Friend).where(
+    friend = db.scalar(select(Friend).where(
         Friend.id == friend_id, Friend.owner_user_id == user.id
-    ).returning(Friend.id))
-    if removed is None:
+    ).with_for_update())
+    if friend is None:
         raise HTTPException(404)
+    active = db.scalar(select(ParticipantShare.id).join(PaymentSession).where(
+        ParticipantShare.friend_id == friend_id,
+        PaymentSession.status.in_(("draft", "awaiting_confirmations", "ready_to_pay")),
+    ).limit(1))
+    if active:
+        raise HTTPException(409)
+    db.delete(friend)
 
 
 def home(request: Request, db: DB, user: Annotated[User | None, Depends(current_user)]):

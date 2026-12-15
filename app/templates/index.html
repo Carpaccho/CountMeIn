@@ -100,6 +100,11 @@ document.onsubmit = async event => {
       location.reload();
       return;
     }
+    if (deleting && response.status === 409) {
+      message.textContent = 'Друг участвует в активном платеже. Удалить его можно после завершения сессии.';
+      message.scrollIntoView({block: 'nearest'});
+      return;
+    }
     message.textContent = response.status === 401 ? 'Неверный логин или пароль.' : 'Запрос не выполнен. Попробуйте ещё раз.';
   } catch {
     message.textContent = 'Нет связи с сервером.';

@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from app import auth, friends
+from app import auth, friends, payment_api
 
 log = logging.getLogger("countmein")
 log.setLevel(logging.INFO)
@@ -17,6 +17,7 @@ if not log.handlers:
 api = APIRouter(prefix="/api/v1")
 api.include_router(auth.router)
 api.include_router(friends.router)
+api.include_router(payment_api.router)
 
 
 def error(status: int, code: str, message: str, headers=None):

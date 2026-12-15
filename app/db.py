@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
@@ -8,6 +8,7 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 
 class Settings(BaseSettings):
+    payment_ttl_seconds: int = Field(default=900, gt=0, le=31536000)
     cookie_secure: bool = False
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     database_url: SecretStr = SecretStr("postgresql+psycopg://localhost/countmein")
