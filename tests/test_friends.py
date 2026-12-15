@@ -37,6 +37,10 @@ def test_private_address_books(postgres, monkeypatch):
                 return result.json()["id"]
 
             owner = login(first)
+            assert client.cookies.get(auth.COOKIE)
+            initial = client.get(URL)
+            assert initial.status_code == 200
+            assert initial.json() == []
             for invalid in [dict(name="  "), dict(payment_details="1234"), dict(owner_user_id=owner)]:
                 assert client.post(URL, json=DATA | invalid).status_code == 422
             result = client.post(URL, json=DATA)

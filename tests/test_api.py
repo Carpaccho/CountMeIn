@@ -7,9 +7,15 @@ from app.main import create_app
 
 def test_health_and_docs():
     with TestClient(create_app()) as client:
-        assert client.get("/health").json() == {"status": "ok"}
+        health = client.get("/health")
+        assert health.status_code == 200
+        assert health.json() == {"status": "ok"}
         assert "Swagger UI" in client.get("/docs").text
-        assert "/health" in client.get("/openapi.json").json()["paths"]
+        schema = client.get("/openapi.json")
+        assert schema.status_code == 200
+        paths = schema.json()["paths"]
+        assert "get" in paths["/health"]
+        assert "get" in paths["/api/v1/friends"]
 
 
 def test_errors_and_logs(caplog):

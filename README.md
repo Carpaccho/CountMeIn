@@ -2,6 +2,8 @@
 
 CountMeIn — учебный сервис совместной оплаты. QR-код заменяет текстовая строка. Камера не используется, запросы в банки не отправляются, реальные деньги не списываются.
 
+За основу взят [учебный MVP CountMeIn](./docs/ACCEPTANCE.md), разработанный в этом репозитории в восемь этапов до коммита `5e5d8c8`. На первом этапе DevOps расширены проверки HTTP, добавлены примеры curl и [отчёт о проверках](./REPORT.md).
+
 ## Документы проекта
 
 - [Техническое задание](./TECHNICAL_SPEC.md)
@@ -52,6 +54,33 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
 Дважды введите пароль в скрытом приглашении. В базе сохраняется хеш Argon2id. Передайте данные пользователю вне сервиса. Откройте [страницу входа](http://127.0.0.1:8000/), введите выданные данные и проверьте имя и логин. Кнопка «Выйти» отзывает сессию на сервере.
+
+## Проверка HTTP
+
+При работающем Uvicorn выполните в PowerShell. Каждый запрос должен вернуть HTTP 200. Для примера используйте учебную запись с паролем из символов ASCII.
+
+```powershell
+$base = 'http://127.0.0.1:8000'
+curl.exe -fsS -i "$base/health"
+# {"status":"ok"}
+$schema = curl.exe -fsS "$base/openapi.json" | ConvertFrom-Json
+$schema.paths.'/health'.get.operationId
+# Непустой идентификатор операции GET /health
+
+$jar = [IO.Path]::GetTempFileName()
+try {
+    $cred = Get-Credential -UserName alice -Message 'Учебная запись CountMeIn'
+    @{username=$cred.UserName; password=$cred.GetNetworkCredential().Password} |
+        ConvertTo-Json -Compress |
+        curl.exe -fsS -c $jar -H 'Content-Type: application/json' --data-binary '@-' "$base/api/v1/auth/login"
+    if ($LASTEXITCODE) { throw 'Ошибка входа' }
+    curl.exe -fsS -i -b $jar "$base/api/v1/friends"
+    # [] для новой записи
+} finally {
+    Remove-Item -LiteralPath $jar
+    Remove-Variable cred -ErrorAction SilentlyContinue
+}
+```
 
 В [Swagger UI](http://127.0.0.1:8000/docs) можно пройти тот же сценарий в одном браузере.
 
