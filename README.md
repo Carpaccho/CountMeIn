@@ -13,6 +13,51 @@ CountMeIn — учебный сервис совместной оплаты. QR-
 - [Техническое задание по DevOps](./DEVOPS_SPEC.md)
 - [План работ по DevOps](./DEVOPS_PLAN.md)
 
+## Запуск через Docker Compose
+
+Нужны Docker с Linux-контейнерами и BuildKit, современный Docker Compose и свободный порт 8000. Python и PostgreSQL на хосте не требуются. Выполняйте команды из корня репозитория.
+
+Один раз скопируйте [.env.compose.example](.env.compose.example) в `.env.compose`. Задайте уникальный случайный POSTGRES_PASSWORD. В PowerShell можно создать файл с паролем без вывода значения на экран.
+
+```powershell
+if (Test-Path .env.compose) { throw 'Файл .env.compose уже существует' }
+$bytes = New-Object byte[] 32
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+(Get-Content .env.compose.example) -replace '^POSTGRES_PASSWORD=$', ('POSTGRES_PASSWORD=' + [Convert]::ToBase64String($bytes)) |
+    Set-Content .env.compose -Encoding ascii
+Remove-Variable bytes
+docker compose config --quiet
+```
+
+Для локального HTTP оставьте COOKIE_SECURE=false. PAYMENT_TTL_SECONDS задаёт срок подтверждения в секундах. Сохраните файл вне Git и не публикуйте полный вывод `docker compose config`. PostgreSQL применяет пароль при создании пустого тома. Изменение файла само по себе не меняет пароль существующей роли. Локальный DATABASE_URL из .env не используется. Контейнеры приложения формируют переменную DATABASE_URL с адресом db:5432.
+
+Запуск из исходников, включая первую сборку и миграции, выполняется одной командой.
+
+```powershell
+docker compose up -d
+```
+
+Для совместимого клиента с отдельным исполняемым файлом используется `docker-compose up -d`. После изменения исходников выполните `docker compose up -d --build`.
+
+```powershell
+docker compose ps -a
+docker compose logs migrate
+curl.exe -fsS http://127.0.0.1:8000/health
+docker compose run --rm --no-deps api python -m app.create_user alice "Алиса"
+```
+
+Дождитесь состояния healthy у db и api. Контейнер migrate должен завершиться с кодом 0. При ошибке проверьте журнал migrate, доступ к БД и ревизии Alembic, устраните причину и повторите запуск. API слушает только 127.0.0.1 на хосте. Порт БД наружу не открыт.
+
+При создании пользователя дважды введите пароль. Войдите на [главной странице](http://127.0.0.1:8000/), добавьте друга и проверьте [HTTP](#проверка-http). Штатная остановка сохраняет именованный том pgdata.
+
+```powershell
+docker compose down
+docker compose up -d
+```
+
+После повторного входа друг останется в списке. Повторно создавать пользователя не нужно. Для автоматической проверки на машине с Python 3.12 и Docker освободите порт 8000 и выполните `python tests/compose_smoke.py`. Скрипт создаёт отдельный проект со случайным именем, проверяет отказ миграции и сохранность записи, затем удаляет только свой тестовый том.
+
 ## Локальный запуск
 
 Нужны Python 3.12 и запущенный PostgreSQL с клиентской утилитой `createdb` в PATH. Зависимости приложения и pytest перечислены в `requirements.txt`. Для проверки перезапуска нужен curl, для браузерного теста — Microsoft Edge и Playwright. В PowerShell из корня проекта выполните команды ниже. Создание баз выполняется один раз под ролью PostgreSQL с правом CREATEDB. Если базы уже созданы администратором, пропустите обе команды createdb.
