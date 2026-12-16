@@ -58,6 +58,43 @@ docker compose up -d
 
 После повторного входа друг останется в списке. Повторно создавать пользователя не нужно. Для автоматической проверки на машине с Python 3.12 и Docker освободите порт 8000 и выполните `python tests/compose_smoke.py`. Скрипт создаёт отдельный проект со случайным именем, проверяет отказ миграции и сохранность записи, затем удаляет только свой тестовый том.
 
+## Запуск из GHCR
+
+Подготовьте .env.compose по инструкции выше и остановите предыдущий стенд. Выберите digest из [отчёта](REPORT.md). Для Linux amd64 на PowerShell выполните команды ниже, подставив полный digest вместе с префиксом sha256. Авторизация для публичного пакета не нужна.
+
+```powershell
+$digest = Read-Host 'Digest из REPORT.md'
+if ($digest -cnotmatch '^sha256:[0-9a-f]{64}$') { throw 'Неверный digest' }
+$env:COUNTMEIN_IMAGE = "ghcr.io/carpaccho/countmein@$digest"
+$files = @('-f', 'docker-compose.yml', '-f', 'compose.release.yml')
+docker pull $env:COUNTMEIN_IMAGE
+docker image inspect --format '{{json .Config.Labels}}' $env:COUNTMEIN_IMAGE
+docker compose @files up -d --no-build
+docker compose @files ps -a
+docker compose @files run --rm --no-deps api python -m app.create_user alice "Алиса"
+```
+
+Сравните org.opencontainers.image.revision с SHA из отчёта. Создавайте пользователя только для новой базы. Проверьте [HTTP](#проверка-http). Для остановки выполните `docker compose @files down`. Обе конфигурации используют один том в одном проекте Compose.
+
+## Ручной выпуск
+
+В чистой копии main выберите свободный Git-тег и убедитесь, что в GHCR свободны теги версии и sha-<полный SHA>. В PowerShell с настроенным GitHub CLI выполните следующие команды.
+
+```powershell
+git fetch origin --tags
+$sha = git rev-parse origin/main
+$version = Read-Host 'Свободная версия vMAJOR.MINOR.PATCH'
+if (git status --porcelain) { throw 'Есть локальные изменения' }
+if ((gh run list --workflow ci.yml --branch main --event push --commit $sha -L 1 --json conclusion --jq '.[0].conclusion') -ne 'success') { throw 'Нет успешного CI' }
+git tag $version $sha
+if ($LASTEXITCODE) { throw 'Тег не создан' }
+git push origin "refs/tags/$version"
+if ($LASTEXITCODE) { throw 'Тег не отправлен' }
+gh workflow run release.yml --ref main -f "version=$version"
+```
+
+[Release](.github/workflows/release.yml) проверяет CI для коммита тега, собирает и тестирует один образ и публикует его с двумя тегами. Не переназначайте выпущенные теги. При первом выпуске откройте публичное чтение пакета в GitHub Packages. Если проверка anonymous завершилась до открытия доступа, повторите только неуспешную задачу. На отдельном исполнителе она проверяет digest обоих тегов, метку ревизии и запуск без сборки. Запишите ссылки и digest в REPORT.md.
+
 ## Локальный запуск
 
 Нужны Python 3.12 и запущенный PostgreSQL с клиентской утилитой `createdb` в PATH. Зависимости приложения и pytest перечислены в `requirements.txt`. Для проверки перезапуска нужен curl, для браузерного теста — Microsoft Edge и Playwright. В PowerShell из корня проекта выполните команды ниже. Создание баз выполняется один раз под ролью PostgreSQL с правом CREATEDB. Если базы уже созданы администратором, пропустите обе команды createdb.

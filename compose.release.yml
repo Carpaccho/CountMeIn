@@ -1,0 +1,5 @@
+services:
+  api:
+    image: ${COUNTMEIN_IMAGE:?Set COUNTMEIN_IMAGE to the release image}
+  migrate:
+    image: ${COUNTMEIN_IMAGE:?Set COUNTMEIN_IMAGE to the release image}

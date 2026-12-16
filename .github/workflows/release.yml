@@ -1,0 +1,99 @@
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Existing Git tag (vMAJOR.MINOR.PATCH)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency: release-ghcr
+
+env:
+  IMAGE: ghcr.io/carpaccho/countmein
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+      revision: ${{ steps.validate.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.version }}
+          persist-credentials: false
+      - name: Require a clean release tag and successful main CI
+        id: validate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          REVISION=$(git rev-parse HEAD)
+          echo "REVISION=$REVISION" >> "$GITHUB_ENV"
+          echo "revision=$REVISION" >> "$GITHUB_OUTPUT"
+          test -z "$(git status --porcelain)"
+          test "$(gh run list --workflow ci.yml --branch main --event push --commit "$REVISION" -L 1 --json conclusion --jq '.[0].conclusion')" = success
+      - name: Build once and test the release image
+        run: |
+          docker build --label "org.opencontainers.image.revision=$REVISION" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            -t "$IMAGE:$VERSION" -t "$IMAGE:sha-$REVISION" .
+          COUNTMEIN_IMAGE="$IMAGE:$VERSION" python3 tests/compose_smoke.py
+      - name: Publish unused tags and compare digests
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          for tag in "$VERSION" "sha-$REVISION"; do
+            if docker manifest inspect "$IMAGE:$tag" >/dev/null 2> "$RUNNER_TEMP/lookup"; then
+              echo "Refusing to overwrite $tag"
+              exit 1
+            fi
+            grep -Ei 'manifest unknown|no such manifest|name unknown' "$RUNNER_TEMP/lookup"
+          done
+          for tag in "$VERSION" "sha-$REVISION"; do
+            docker push "$IMAGE:$tag" | tee "$RUNNER_TEMP/push"
+            digest=$(sed -nE 's/.*digest: (sha256:[a-f0-9]{64}).*/\1/p' "$RUNNER_TEMP/push")
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            test "${first:-$digest}" = "$digest"
+            first=$digest
+          done
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "$IMAGE@$digest" >> "$GITHUB_STEP_SUMMARY"
+
+  anonymous:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.publish.outputs.revision }}
+          persist-credentials: false
+      - name: Pull without credentials and verify the release
+        env:
+          DIGEST: ${{ needs.publish.outputs.digest }}
+          REVISION: ${{ needs.publish.outputs.revision }}
+        run: |
+          export DOCKER_CONFIG="$(mktemp -d)"
+          export COUNTMEIN_IMAGE="$IMAGE@$DIGEST"
+          docker pull "$COUNTMEIN_IMAGE"
+          test "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$COUNTMEIN_IMAGE")" = "$REVISION"
+          for tag in "$VERSION" "sha-$REVISION"; do
+            docker pull "$IMAGE:$tag" | tee "$RUNNER_TEMP/pull"
+            grep -Fx "Digest: $DIGEST" "$RUNNER_TEMP/pull"
+          done
+          python3 tests/compose_smoke.py
