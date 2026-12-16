@@ -18,6 +18,10 @@ jobs:
           persist-credentials: false
       - name: Check Compose startup, migrations and persistence
         run: python3 tests/compose_smoke.py
+      - name: Verify the release override without rebuilding
+        run: |
+          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t countmein:ci .
+          COUNTMEIN_IMAGE=countmein:ci python3 tests/compose_smoke.py
 
   test:
     runs-on: ubuntu-24.04
