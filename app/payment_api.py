@@ -7,10 +7,10 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
-from app.auth import DB, require_user
 from app import lifecycle
-from app.lifecycle import bank
+from app.auth import DB, require_user
 from app.db import Settings
+from app.lifecycle import bank
 from app.models import BankOperation, Friend, ParticipantShare, PaymentSession, User
 from app.payments import Share, money, parse_qr, split_shares
 

@@ -1,7 +1,7 @@
 from alembic import context
 
+from app import models  # noqa: F401 - Register tables in Base.metadata for Alembic.
 from app.db import Base, Settings, database_engine
-from app import models  # Register tables for autogeneration.
 
 
 def migrate(connection):

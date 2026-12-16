@@ -1,8 +1,21 @@
+import subprocess
+import sys
 from xml.etree import ElementTree as ET
 
 import pytest
 
 from check_junit import REQUIRED, check
+
+
+def test_ruff_reports_unused_import():
+    result = subprocess.run(
+        [sys.executable, "-m", "ruff", "check", "--stdin-filename", "app/probe.py", "-"],
+        input="import os\n",
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 1
+    assert "probe.py:1:8: F401" in result.stdout
 
 
 def report():

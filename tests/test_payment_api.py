@@ -11,7 +11,14 @@ from sqlalchemy.orm import sessionmaker
 
 from app import auth, db, lifecycle, main, payment_api
 from app.main import create_app, sweep
-from app.models import BankOperation, Friend, MerchantTransfer, ParticipantShare, PaymentSession, User
+from app.models import (
+    BankOperation,
+    Friend,
+    MerchantTransfer,
+    ParticipantShare,
+    PaymentSession,
+    User,
+)
 
 PAY = "/api/v1/payments/"
 SCAN = PAY + "scan"
