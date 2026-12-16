@@ -96,4 +96,11 @@ jobs:
             docker pull "$IMAGE:$tag" | tee "$RUNNER_TEMP/pull"
             grep -Fx "Digest: $DIGEST" "$RUNNER_TEMP/pull"
           done
-          python3 tests/compose_smoke.py
+          python3 -m venv "$RUNNER_TEMP/browser"
+          "$RUNNER_TEMP/browser/bin/pip" install playwright==1.56.0
+          DASHBOARD_PNG=dashboard.png "$RUNNER_TEMP/browser/bin/python" tests/compose_smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: grafana
+          path: dashboard.png
+          if-no-files-found: error

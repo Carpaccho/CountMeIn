@@ -17,7 +17,15 @@ jobs:
         with:
           persist-credentials: false
       - name: Check Compose startup, migrations and persistence
-        run: python3 tests/compose_smoke.py
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser"
+          "$RUNNER_TEMP/browser/bin/pip" install playwright==1.56.0
+          DASHBOARD_PNG=dashboard.png "$RUNNER_TEMP/browser/bin/python" tests/compose_smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: grafana
+          path: dashboard.png
+          if-no-files-found: error
       - name: Verify the release override without rebuilding
         run: |
           docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t countmein:ci .

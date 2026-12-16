@@ -9,6 +9,8 @@ import time
 from http.cookiejar import CookieJar
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.error import HTTPError
+from urllib.parse import urlencode
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 
 BASE = "http://127.0.0.1:8000"
@@ -31,6 +33,64 @@ def wait_ready():
         except OSError:
             time.sleep(1)
     raise RuntimeError("API did not start")
+
+
+def wait_metric(expr, expected):
+    url = "http://127.0.0.1:9090/api/v1/query?" + urlencode({"query": expr})
+    for _ in range(60):
+        try:
+            results = json.load(build_opener().open(url, timeout=4))["data"]["result"]
+            if results and expected(float(results[0]["value"][1])):
+                print(expr, results[0]["value"][1], flush=True)
+                return
+        except OSError:
+            pass
+        time.sleep(1)
+    raise RuntimeError(f"Missing metric: {expr}")
+
+
+def check_monitoring(run, client, friend):
+    up = 'up{job="countmein"}'
+    wait_metric(up, lambda x: x == 1)
+    for i in range(16):
+        assert json.load(client.open(BASE + FRIENDS, timeout=5)) == [friend]
+        if i % 3 == 0:
+            try:
+                build_opener().open(BASE + FRIENDS, timeout=5)
+            except HTTPError as exc:
+                assert exc.code == 401
+            else:
+                raise AssertionError("Anonymous request did not fail")
+        time.sleep(1)
+    for code in ("200", "401"):
+        wait_metric('sum(increase(countmein_http_requests_total{route="/api/v1/friends",status="'
+                    + code + '"}[1m]))', lambda x: x > 0)
+    run("stop", "api")
+    wait_metric(up, lambda x: x == 0)
+    time.sleep(6)
+    run("start", "api")
+    wait_ready()
+    wait_metric(up, lambda x: x == 1)
+    assert json.load(client.open(BASE + FRIENDS, timeout=5)) == [friend]
+    dashboard = "http://127.0.0.1:3000/api/dashboards/uid/countmein"
+    panels = json.load(build_opener().open(dashboard, timeout=5))["dashboard"]["panels"]
+    assert len(panels) == 9
+    for panel in panels:
+        for target in panel["targets"]:
+            expr = target["expr"].replace("$__range", "2m")
+            wait_metric(expr, lambda x: x >= 0)
+    if os.environ.get("DASHBOARD_PNG"):
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(channel="chrome")
+            page = browser.new_page(viewport={"width": 1600, "height": 1024})
+            end = int(time.time() * 1000)
+            page.goto(f"http://127.0.0.1:3000/d/countmein/http?from={end-120000}&to={end}&theme=dark")
+            page.get_by_text("Всего запросов", exact=True).first.wait_for()
+            page.wait_for_timeout(6000)
+            page.screenshot(path=os.environ["DASHBOARD_PNG"], full_page=True)
+            browser.close()
 
 
 def verify(root, image=None):
@@ -103,8 +163,11 @@ def verify(root, image=None):
         run("down")
         run(*up)
         wait_ready()
-        assert json.load(login(password).open(BASE + FRIENDS, timeout=5)) == [friend]
+        client = login(password)
+        assert json.load(client.open(BASE + FRIENDS, timeout=5)) == [friend]
         print("HTTP, templates, JavaScript and friend persistence passed")
+        if not image or os.environ.get("DASHBOARD_PNG"):
+            check_monitoring(run, client, friend)
     finally:
         # Only the randomly named disposable test project owns this volume.
         run("down", "--volumes")
@@ -114,7 +177,8 @@ if __name__ == "__main__":
     with TemporaryDirectory() as directory:
         root = Path(directory)
         image = os.environ.get("COUNTMEIN_IMAGE")
-        for filename in ("docker-compose.yml", ".env.compose.example"):
+        shutil.copytree("grafana", root / "grafana")
+        for filename in ("docker-compose.yml", ".env.compose.example", "prometheus.yml"):
             (root / filename).write_bytes(Path(filename).read_bytes())
         if image:
             shutil.copy("compose.release.yml", root)

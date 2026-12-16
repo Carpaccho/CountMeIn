@@ -1,12 +1,20 @@
 import asyncio
 import json
 import logging
+import time
 from contextlib import asynccontextmanager
 from http import HTTPStatus
 
-from fastapi import APIRouter, FastAPI, Request
+from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    CollectorRegistry,
+    Counter,
+    Histogram,
+    generate_latest,
+)
 from starlette.exceptions import HTTPException
 
 from app import auth, db, friends, lifecycle, payment_api, payment_pages
@@ -64,6 +72,15 @@ def create_app(*, background=False):
     app.include_router(api)
     app.include_router(payment_pages.router)
     app.add_api_route("/", friends.home, include_in_schema=False)
+    registry = CollectorRegistry()
+    requests = Counter("countmein_http_requests", "HTTP responses", ["route", "status"], registry=registry)
+    latency = Histogram("countmein_http_duration_seconds", "Seconds until response headers",
+                        ["route"], buckets=(.001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10),
+                        registry=registry)
+
+    @app.get("/metrics", include_in_schema=False)
+    def metrics():
+        return Response(generate_latest(registry), media_type=CONTENT_TYPE_LATEST)
 
     @app.get("/health")
     async def health() -> dict[str, str]:
@@ -80,6 +97,7 @@ def create_app(*, background=False):
 
     @app.middleware("http")
     async def log_request(request: Request, call_next):
+        started = time.perf_counter()
         try:
             origin = request.headers.get("origin")
             unsafe = request.method not in {"GET", "HEAD", "OPTIONS"}
@@ -98,10 +116,16 @@ def create_app(*, background=False):
             response = error(500, "internal_error", "Internal server error")
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Frame-Options"] = "DENY"
+        # Included FastAPI routers keep their full template in the effective context.
+        context = request.scope.get("fastapi", {}).get("effective_route_context")
+        route = getattr(context or request.scope.get("route"), "path", "unknown")
+        if request.url.path != "/metrics":
+            requests.labels(route, str(response.status_code)).inc()
+            latency.labels(route).observe(time.perf_counter() - started)
         log.info(json.dumps({
             "event": "request",
             "method": request.method,
-            "route": getattr(request.scope.get("route"), "path", "unknown"),
+            "route": route,
             "status": response.status_code,
         }))
         return response
