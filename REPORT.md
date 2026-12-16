@@ -7,7 +7,7 @@
 | 3 | Инструкция | [Запуск и миграции](README.md#локальный-запуск), [учётная запись](README.md#вход-в-countmein) |
 | 4 | HTTP | [Примеры curl](README.md#проверка-http), [результаты](docs/evidence/stage-1.md), [публичные маршруты](tests/test_api.py), [друзья](tests/test_friends.py) |
 | 5 | CI | [Workflow](.github/workflows/ci.yml), [падение PR](https://github.com/Carpaccho/CountMeIn/actions/runs/49775686967), [исправление PR](https://github.com/Carpaccho/CountMeIn/actions/runs/49775956231), [push в main](https://github.com/Carpaccho/CountMeIn/actions/runs/49776204035), [сводка тестов](docs/evidence/stage-2.md) |
-| 6 | Статический анализ | Этап 3 |
+| 6 | Статический анализ | [Конфигурация Ruff](ruff.toml), [исходные 11 замечаний](docs/evidence/ruff-before.md), [исключение F401](README.md#статический-анализ), [падение PR](https://github.com/Carpaccho/CountMeIn/actions/runs/49777416094), [исправление](https://github.com/Carpaccho/CountMeIn/actions/runs/49777647510), [Ruff в main](https://github.com/Carpaccho/CountMeIn/actions/runs/49777849133) |
 | 7 | Compose | Этап 4 |
 | 8 | Образ | Этапы 5 и 6 |
 | 9 | Мониторинг | Этап 6 |
