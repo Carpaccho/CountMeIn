@@ -52,7 +52,6 @@ def verify(root):
         run("exec", "-T", "db", "psql", "-U", "countmein", "-v", "ON_ERROR_STOP=1", "-c", statement)
 
     run("config", "--quiet")
-    run("build")
     try:
         run("up", "-d", "--wait", "db")
         sql("CREATE TABLE alembic_version (version_num varchar(32) PRIMARY KEY); "
@@ -67,6 +66,11 @@ def verify(root):
         run("up", "-d")
         wait_ready()
         run("ps", "-a")
+        assert run("port", "api", "8000", capture_output=True).stdout.strip() == "127.0.0.1:8000"
+        db_id = run("ps", "-q", "db", capture_output=True).stdout.strip()
+        bindings = subprocess.check_output(
+            ["docker", "inspect", "--format", "{{json .HostConfig.PortBindings}}", db_id])
+        assert not json.loads(bindings)
         run("exec", "-T", "api", "python", "-c",
             "import os; from pathlib import Path; assert os.getuid() != 0; "
             "assert not list(Path('/srv').rglob('.env*'))")
