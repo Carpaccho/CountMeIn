@@ -47,6 +47,8 @@ jobs:
         run: |
           python -m pytest -q -rs --junitxml=pytest.xml
           python check_junit.py
+      - name: Ruff
+        run: ruff check app tests migrations
       - uses: actions/upload-artifact@v4
         if: always()
         with:
