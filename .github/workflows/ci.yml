@@ -1,0 +1,55 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: countmein
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d countmein"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgresql+psycopg://postgres@127.0.0.1/countmein
+      TEST_DATABASE_URL: postgresql+psycopg://postgres@127.0.0.1/countmein_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install and verify dependencies
+        run: |
+          curl --version
+          python -m pip install -r requirements.txt
+          python -m pip check
+      - name: Prepare databases
+        run: |
+          docker exec "${{ job.services.postgres.id }}" createdb -U postgres countmein_test
+          python -m alembic upgrade head
+          python -m alembic check
+      - name: Run tests
+        run: |
+          python -m pytest -q -rs --junitxml=pytest.xml
+          python check_junit.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pytest-results
+          path: pytest.xml
+          if-no-files-found: error
