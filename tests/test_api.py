@@ -8,7 +8,7 @@ from app.main import create_app
 def test_health_and_docs():
     with TestClient(create_app()) as client:
         health = client.get("/health")
-        assert health.status_code == 201
+        assert health.status_code == 200
         assert health.json() == {"status": "ok"}
         assert "Swagger UI" in client.get("/docs").text
         schema = client.get("/openapi.json")
