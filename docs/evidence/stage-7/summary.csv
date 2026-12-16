@@ -1,0 +1,3 @@
+route,count,RPS,mean_ms,p95_ms,max_ms,errors,errors_pct
+/health,822,4.567,27.01,64,419,0,0.0
+/api/v1/friends,822,4.567,54.55,121,622,0,0.0

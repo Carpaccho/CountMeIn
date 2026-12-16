@@ -1,0 +1,14 @@
+Windows-10-10.0.19045-SP0
+CPU threads: 4
+2026-12-16 13:00:37.101000+00:00
+2026-12-16 13:03:37.101000+00:00
+http://127.0.0.1:3000/d/countmein/http?from=1797426037101&to=1797426217101&theme=dark
+openjdk version "21.0.13.1" 2026-11-17 LTS
+OpenJDK Runtime Environment Microsoft-16142612 (build 21.0.13.1+2-LTS)
+OpenJDK 64-Bit Server VM Microsoft-16142612 (build 21.0.13.1+2-LTS, mixed mode, sharing)
+Apache JMeter 5.6.3
+
+ghcr.io/carpaccho/countmein@sha256:d030230427ba9e57c0931c587cc914d9eb8dd944e738afc556c3cf42e89d17a6
+Docker Compose version v5.8.1
+
+Docker 29.10.2 / 4 CPUs / 4045979648 bytes RAM
