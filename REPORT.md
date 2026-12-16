@@ -3,7 +3,7 @@
 | № | Критерий | Доказательства и статус |
 | --- | --- | --- |
 | 1 | Публичный Git | [Репозиторий](https://github.com/Carpaccho/CountMeIn) и [проверенная ревизия приложения](https://github.com/Carpaccho/CountMeIn/tree/64fb2080862075b263b3d70e856646b6669b40e9) доступны без входа. |
-| 2 | Секреты | [.gitignore](.gitignore), [.env.example](.env.example), [сканирование](docs/evidence/stage-1.md). Ожидается снимок Settings → Secrets and variables → Actions без значений. |
+| 2 | Секреты | [.gitignore](.gitignore), [.env.example](.env.example), [сканирование и итоговый аудит](docs/evidence/stage-8.md). Ожидается снимок Settings → Secrets and variables → Actions без значений. |
 | 3 | Инструкция | [Запуск и миграции](README.md#локальный-запуск), [учётная запись](README.md#вход-в-countmein) |
 | 4 | HTTP | [Примеры curl](README.md#проверка-http), [результаты](docs/evidence/stage-1.md), [публичные маршруты](tests/test_api.py), [друзья](tests/test_friends.py) |
 | 5 | CI | [Workflow](.github/workflows/ci.yml), [падение PR](https://github.com/Carpaccho/CountMeIn/actions/runs/49775686967), [исправление PR](https://github.com/Carpaccho/CountMeIn/actions/runs/49775956231), [push в main](https://github.com/Carpaccho/CountMeIn/actions/runs/49776204035), [сводка тестов](docs/evidence/stage-2.md) |
@@ -12,6 +12,8 @@
 | 8 | Образ | [GHCR](https://github.com/Carpaccho/CountMeIn/pkgs/container/countmein), [первый выпуск v1.0.0](#выпуск-v100), [версия с метриками v1.1.0 и digest для JMeter](#выпуск-v110) |
 | 9 | Мониторинг | [Prometheus](prometheus.yml), [источник данных и загрузка панелей](grafana/provisioning/), [дашборд](grafana/dashboards/), [снимок Grafana](docs/evidence/grafana-v1.1.0.png), [живая демонстрация](README.md#демонстрация-мониторинга), [проверка доступности](tests/compose_smoke.py) |
 | 10 | Нагрузка | [Сценарий JMeter](load/countmein.jmx) · [Методика и команда](load/README.md) · [JTL](docs/evidence/stage-7/samples.jtl) · [Таблица](docs/evidence/stage-7/summary.csv) · [Grafana](docs/evidence/stage-7/grafana.png) · [Разбор](#нагрузка-на-v110) |
+
+Проверка документации, публичных ссылок, секретов и чистого Compose-развёртывания описана в [доказательстве этапа 8](docs/evidence/stage-8.md).
 
 ## Выпуск v1.0.0
 

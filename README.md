@@ -17,6 +17,18 @@ CountMeIn — учебный сервис совместной оплаты. QR-
 
 Нужны Docker с Linux-контейнерами и BuildKit, современный Docker Compose и свободный порт 8000. Python и PostgreSQL на хосте не требуются. Выполняйте команды из корня репозитория.
 
+Сервисы образуют локальный стенд с одной базой данных.
+
+```text
+browser/curl ──127.0.0.1:8000──> api ──db:5432──> db (pgdata)
+                                      ^
+                                      │ migrate (одноразовый контейнер)
+prometheus ──api:8000/metrics       grafana ──prometheus:9090
+127.0.0.1:9090                       127.0.0.1:3000
+```
+
+API и инструменты мониторинга опубликованы только на loopback. Контейнер `migrate` применяет Alembic до запуска API. Именованный том `pgdata` сохраняет данные при обычном `down`.
+
 Один раз скопируйте [.env.compose.example](.env.compose.example) в `.env.compose`. Задайте уникальный случайный POSTGRES_PASSWORD. В PowerShell можно создать файл с паролем без вывода значения на экран.
 
 ```powershell
@@ -57,6 +69,21 @@ docker compose up -d
 ```
 
 После повторного входа друг останется в списке. Повторно создавать пользователя не нужно. Для автоматической проверки на машине с Python 3.12 и Docker освободите порт 8000 и выполните `python tests/compose_smoke.py`. Скрипт создаёт отдельный проект со случайным именем, проверяет отказ миграции и сохранность записи, затем удаляет только свой тестовый том.
+
+### Диагностика стенда
+
+Проверяйте занятые порты до запуска и состояние контейнеров после него.
+
+```powershell
+Get-NetTCPConnection -State Listen -LocalPort 8000,9090,3000 -ErrorAction SilentlyContinue
+docker compose ps -a
+docker compose logs --tail=100 migrate
+docker compose logs --tail=100 api
+curl.exe -fsS http://127.0.0.1:8000/health
+curl.exe -fsS http://127.0.0.1:8000/metrics | Select-String 'countmein_http_requests_total'
+```
+
+Если порт занят, остановите только процесс или стенд, которому он принадлежит. Если `migrate` завершился с ошибкой, исправьте подключение к PostgreSQL или ревизию Alembic и повторите `docker compose up -d`. Если `/health` отвечает, а метрик нет, проверьте `docker compose logs api`, затем состояние цели на странице Prometheus. Не публикуйте вывод с переменными окружения или паролями.
 
 ## Мониторинг
 
